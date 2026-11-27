@@ -149,8 +149,9 @@ func (p *RoutingPlugin) applyModelRouters(ctx *schemas.BifrostContext, req *sche
 		var skip func(routerID string) bool
 		if len(fired) > 0 {
 			skip = func(routerID string) bool {
-				_, done := fired[p.routerFireKeyByID(routerID)]
-				return done
+				_, own := fired[routerOwnFireKey(routerID)]
+				_, rule := fired[p.routerFireKeyByID(routerID)]
+				return own || rule
 			}
 		}
 		var choice *routerChoice
@@ -179,6 +180,9 @@ func (p *RoutingPlugin) applyModelRouters(ctx *schemas.BifrostContext, req *sche
 			fired = make(map[string]struct{}, 2)
 		}
 		fired[choice.fireKey] = struct{}{}
+		// Also by its own id, which needs no record: a router whose record is deleted
+		// during the walk is still passed over.
+		fired[routerOwnFireKey(choice.routerID)] = struct{}{}
 	}
 	if took {
 		schemas.AppendToContextList(ctx, schemas.BifrostContextKeyRoutingEnginesUsed, schemas.RoutingEngineModelRouter)
@@ -371,9 +375,19 @@ func isConditionalRouter(router *configstore.ModelRouter) bool {
 }
 
 // routerFireKey is what a chained router is remembered by once it has fired
-// in a request, so it does not fire again: its own id.
+// in a request, so it does not fire again: the routing rule it was made from,
+// or its own id. Routers made from one rule share the key, since the rule
+// fired once however many routers it became.
 func routerFireKey(router *configstore.ModelRouter) string {
-	return "router:" + router.ID
+	if router.Meta != nil && len(router.Meta.RoutingRuleIDs) > 0 {
+		return "rule:" + router.Meta.RoutingRuleIDs[0]
+	}
+	return routerOwnFireKey(router.ID)
+}
+
+// routerOwnFireKey is the fire key of a router by its own id.
+func routerOwnFireKey(routerID string) string {
+	return "router:" + routerID
 }
 
 // routerFireKeyByID returns the fire key of the saved router with the given
@@ -382,7 +396,7 @@ func (p *RoutingPlugin) routerFireKeyByID(routerID string) string {
 	if record, ok := p.routerRecord(routerID); ok {
 		return routerFireKey(&record.Router)
 	}
-	return "router:" + routerID
+	return routerOwnFireKey(routerID)
 }
 
 // routerRecord returns the saved router with the given id as the live store
