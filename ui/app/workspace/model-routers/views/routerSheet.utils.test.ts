@@ -32,16 +32,12 @@ describe("routerSheetDefaults", () => {
 			name: "Support",
 			description: "Tickets",
 			enabled: false,
+			chain: false,
+			empty_target: "original_model",
 			scope: "team",
 			scope_id: "team-1",
 			priority: "7",
 		});
-	});
-
-	it("opens with the switch on for the Turn on button, leaving the rest as saved", () => {
-		const values = routerSheetDefaults(router(), true);
-		expect(values.enabled).toBe(true);
-		expect(values.scope).toBe("global");
 	});
 
 	it("reads a router without a description or scope id as empty fields", () => {
@@ -61,7 +57,7 @@ describe("routerSheetChanges", () => {
 
 	it("sends only enabled when only the switch moved, so the routing endpoint keeps the rest", () => {
 		const saved = router();
-		const changes = routerSheetChanges(saved, routerSheetDefaults(saved, true), condition(), "builder");
+		const changes = routerSheetChanges(saved, { ...routerSheetDefaults(saved), enabled: true }, condition(), "builder");
 		expect(changes).toEqual({ routing: { enabled: true } });
 	});
 
@@ -109,7 +105,7 @@ describe("routerSheetChanges", () => {
 
 	it("sends the routing and enabled together when the router is turned on with a new condition", () => {
 		const saved = router();
-		const changes = routerSheetChanges(saved, routerSheetDefaults(saved, true), condition('model == "support"'), "builder");
+		const changes = routerSheetChanges(saved, { ...routerSheetDefaults(saved), enabled: true }, condition('model == "support"'), "builder");
 		expect(changes.routing).toEqual({ enabled: true, cel_expression: 'model == "support"', query: EMPTY_QUERY });
 	});
 
