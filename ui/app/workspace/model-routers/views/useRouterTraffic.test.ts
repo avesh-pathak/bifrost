@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import {
-	routerRequests,
 	TARGET_SPLIT_LIMIT,
 	targetSplit,
 	tierSplit,
@@ -123,30 +122,6 @@ describe("tierSplit", () => {
 	});
 });
 
-describe("routerRequests", () => {
-	const loaded = new Map([["support", { requests: 12, cost: 1, costTrend: null }]]);
-
-	test("shows nothing until the read has answered", () => {
-		expect(routerRequests(undefined, "support")).toBeUndefined();
-	});
-
-	test("shows a router's count once loaded", () => {
-		expect(routerRequests(loaded, "support")).toBe(12);
-	});
-
-	test("shows zero for a router the loaded read does not list", () => {
-		expect(routerRequests(loaded, "billing")).toBe(0);
-	});
-
-	test("shows zero for a router that took no requests", () => {
-		expect(routerRequests(new Map([["support", { requests: 0, cost: 0, costTrend: null }]]), "support")).toBe(0);
-	});
-
-	test("shows zero for every router when the read answered with none", () => {
-		expect(routerRequests(new Map(), "support")).toBe(0);
-	});
-});
-
 describe("trafficSelection", () => {
 	test("is the last seven days when the URL names no period", () => {
 		expect(trafficSelection(null, null, null)).toEqual({ period: "7d" });
@@ -211,7 +186,6 @@ describe("useRouterTraffic", () => {
 		mocks.rankings.mockReturnValue({ data: undefined, isLoading: true });
 		const read = readHook(() => useRouterTraffic(window));
 		expect(read).toEqual({ byRouter: undefined, state: "pending" });
-		expect(routerRequests(read.byRouter, "support"), "the list shows no count yet").toBeUndefined();
 	});
 
 	test("has no figures, and says so, when the read failed with nothing to show", () => {
@@ -234,12 +208,11 @@ describe("useRouterTraffic", () => {
 		});
 	});
 
-	test("is ready with no figures when no router took a request, so each shows zero", () => {
+	test("is ready with no figures when no router took a request", () => {
 		mocks.rankings.mockReturnValue(answered([]));
 		const read = readHook(() => useRouterTraffic(window));
 		expect(read.state).toBe("ready");
 		expect(read.byRouter?.size).toBe(0);
-		expect(routerRequests(read.byRouter, "support")).toBe(0);
 	});
 
 	test("reads an answer that lists no rankings at all as no traffic", () => {
@@ -254,7 +227,7 @@ describe("useRouterTraffic", () => {
 		mocks.rankings.mockReturnValue({ ...answered([entry({ id: "support", total_requests: 17 })]), error: { status: 500 } });
 		const read = readHook(() => useRouterTraffic(window));
 		expect(read.state).toBe("ready");
-		expect(routerRequests(read.byRouter, "support")).toBe(17);
+		expect(read.byRouter?.get("support")?.requests).toBe(17);
 	});
 });
 
