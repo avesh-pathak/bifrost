@@ -12,6 +12,7 @@ import (
 
 	"github.com/bytedance/sonic"
 	"github.com/maximhq/bifrost/core/schemas"
+	"github.com/maximhq/bifrost/framework/configstore/tables"
 	"github.com/maximhq/bifrost/framework/objectstore"
 	"github.com/maximhq/bifrost/framework/queryscope"
 	"github.com/stretchr/testify/assert"
@@ -2600,6 +2601,37 @@ func TestHybrid_RelayLogBodiesOffloadAndHydrate(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, page.Logs, 1)
 	assert.Equal(t, maxRelayBodyPreviewRunes, len(*page.Logs[0].RequestBody), "lists read the preview only")
+}
+
+func TestHybrid_RelayLogUpdateRefreshesObjectTags(t *testing.T) {
+	resetObjectTags(t)
+	require.NoError(t, ApplyObjectStorageTags(tables.ObjectStorageTags{tables.ObjectTagTableRelayLogs: {
+		{Key: "team", Field: "team_id"}, {Key: "customer", Field: "customer_name"}, {Key: "project", Field: "project_id"},
+		{Key: "vk", Field: "virtual_key_id"}, {Key: "status", Field: "status"},
+	}}, nil))
+	hybrid, inner, objStore := newTestHybrid(t)
+	defer hybrid.Close(context.Background())
+	ctx := context.Background()
+	ts := time.Date(2026, 10, 29, 9, 30, 0, 0, time.UTC)
+	requestBody := `{"query":"` + strings.Repeat("q", 10_000) + `"}`
+	entry := relayLogWithBodies("relay-tags", ts, requestBody, "")
+	entry.Status = RelayLogStatusProcessing
+	_, err := hybrid.BatchCreateRelayLogsIfNotExists(ctx, []*RelayLog{entry})
+	require.NoError(t, err)
+	waitForRelayOffload(t, inner, entry.ID)
+	key := RelayLogObjectKey("test", ts, entry.ID)
+	require.Equal(t, map[string]string{"status": RelayLogStatusProcessing}, objStore.GetTags(key))
+
+	team, customer, project, vk := "team-1", "Acme", "proj-1", "vk-1"
+	responseBody := `{"results":"done"}`
+	require.NoError(t, hybrid.UpdateRelayLog(ctx, entry.ID, map[string]any{
+		"status": RelayLogStatusSuccess, "team_id": &team, "customer_name": &customer, "project_id": &project,
+		"virtual_key_id": &vk, "response_body": &responseBody,
+	}))
+	waitForUploads(t, func() bool { return objStore.GetTags(key)["status"] == RelayLogStatusSuccess })
+
+	assert.Equal(t, map[string]string{"status": RelayLogStatusSuccess, "team": team, "customer": customer, "project": project, "vk": vk},
+		objStore.GetTags(key), "the object's tags match the columns the update wrote")
 }
 
 // TestHybrid_RelayLogWithoutBodiesStaysInDatabaseOnly pins that a row with no body uploads nothing.

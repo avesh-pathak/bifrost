@@ -221,6 +221,11 @@ func azureMetadata(tags map[string]string) map[string]*string {
 	return metadata
 }
 
+// AzureMetadataName is the metadata name an Azure store writes a tag key under. Azure compares names case-insensitively.
+func AzureMetadataName(key string) string {
+	return azureMetadataName(key)
+}
+
 // azureMetadataName turns a tag key into a valid Azure metadata name (a C# identifier).
 func azureMetadataName(key string) string {
 	if key == "" {

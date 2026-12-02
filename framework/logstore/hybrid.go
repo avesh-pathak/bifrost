@@ -3144,6 +3144,78 @@ func (h *HybridLogStore) prepareRelayDBEntry(dbEntry, full *RelayLog, key string
 	}
 }
 
+// applyRelayTagUpdates lays an update's tag-readable columns over row, so the object's tags describe the row
+// as the update leaves it. A string column changes only to a non-empty value; a nullable one takes what the
+// update writes, nil included.
+func applyRelayTagUpdates(row *RelayLog, updates map[string]any) {
+	for column, v := range updates {
+		var nullable **string
+		var required *string
+		switch column {
+		case "status":
+			required = &row.Status
+		case "model":
+			required = &row.Model
+		case "kind":
+			required = &row.Kind
+		case "method":
+			required = &row.Method
+		case "relay_name":
+			required = &row.RelayName
+		case "app":
+			nullable = &row.App
+		case "virtual_key_id":
+			nullable = &row.VirtualKeyID
+		case "virtual_key_name":
+			nullable = &row.VirtualKeyName
+		case "team_id":
+			nullable = &row.TeamID
+		case "team_name":
+			nullable = &row.TeamName
+		case "customer_id":
+			nullable = &row.CustomerID
+		case "customer_name":
+			nullable = &row.CustomerName
+		case "user_id":
+			nullable = &row.UserID
+		case "user_name":
+			nullable = &row.UserName
+		case "business_unit_id":
+			nullable = &row.BusinessUnitID
+		case "business_unit_name":
+			nullable = &row.BusinessUnitName
+		case "project_id":
+			nullable = &row.ProjectID
+		case "project_name":
+			nullable = &row.ProjectName
+		default:
+			continue
+		}
+		str, ok := stringUpdate(v)
+		switch {
+		case !ok:
+		case nullable != nil:
+			*nullable = str
+		case str != nil && *str != "":
+			*required = *str
+		}
+	}
+}
+
+// stringUpdate reads a string column's value from an update map, which carries it as string, *string or nil.
+func stringUpdate(v any) (*string, bool) {
+	switch t := v.(type) {
+	case nil:
+		return nil, true
+	case string:
+		return &t, true
+	case *string:
+		return t, true
+	default:
+		return nil, false
+	}
+}
+
 // BatchCreateRelayLogsIfNotExists inserts the rows with their bodies cut to a preview and
 // uploads the full bodies of the rows it inserted, so a duplicate never overwrites an object.
 func (h *HybridLogStore) BatchCreateRelayLogsIfNotExists(ctx context.Context, entries []*RelayLog) ([]string, error) {
@@ -3329,9 +3401,7 @@ func (h *HybridLogStore) UpdateRelayLog(ctx context.Context, id string, updates 
 	}
 	tagRow := *row
 	tagRow.ContentHidden = hidden
-	if status, ok := updates["status"].(string); ok && status != "" {
-		tagRow.Status = status
-	}
+	applyRelayTagUpdates(&tagRow, updates)
 	if source == nil {
 		// Merging without the stored object would replace the full request body with the update's bodies alone.
 		h.logger.Warn("%v; the update's bodies are not uploaded", unknownStoreError(row.ObjectStoreID, row.ID))
